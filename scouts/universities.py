@@ -19,6 +19,22 @@ per entry. Each entry can use one of three fetchers:
                          but unused for fetcher=rss; _parse_rss uses fixed
                          RSS 2.0 conventions instead.
 
+Two config options added in session #5:
+
+  enabled: false       - The entry is skipped by the weekly run (main.py),
+                         but test_university.py can still test it. Use this
+                         for new entries whose selectors haven't been
+                         confirmed yet, so they don't clutter source-health.
+                         Omitted means enabled.
+
+  title_selector: self / link_selector: self
+                       - Use the posting element itself instead of searching
+                         inside it. This is for pages where each posting is
+                         just a bare <a> link: set posting_selector to match
+                         those links (e.g. "a[href*='/offene-stellen/']")
+                         and set both title_selector and link_selector to
+                         "self". The link text becomes the title.
+
 NOTE on Playwright + GitHub Actions: many university WAFs block requests
 from cloud IP ranges (Azure, AWS) regardless of browser. If a site returns
 403 even with Playwright, you'll see it in source-health. The remediation
@@ -57,13 +73,22 @@ USER_AGENT = (
 
 MAX_RESULTS_PER_UNIVERSITY = 100  # safety cap
 
+SELF_SELECTOR = "self"  # magic value: "use the posting element itself"
+
 
 # ---------------------------------------------------------------------------
 # Config loader
 # ---------------------------------------------------------------------------
 
-def load_university_scouts(config_path: Path) -> list["UniversityScout"]:
-    """Read universities.yaml and return one scout per entry."""
+def load_university_scouts(
+    config_path: Path,
+    include_disabled: bool = False,
+) -> list["UniversityScout"]:
+    """Read universities.yaml and return one scout per entry.
+
+    Entries with `enabled: false` are skipped unless include_disabled=True
+    (test_university.py passes True so you can test them before enabling).
+    """
     config_path = Path(config_path)
     if not config_path.exists():
         logger.warning("No universities config at %s", config_path)
@@ -73,6 +98,11 @@ def load_university_scouts(config_path: Path) -> list["UniversityScout"]:
     entries = data.get("universities", [])
     scouts = []
     for entry in entries:
+        enabled = entry.get("enabled", True) is not False
+        if not enabled and not include_disabled:
+            logger.info("Skipping disabled university entry %r",
+                        entry.get("name"))
+            continue
         try:
             scouts.append(UniversityScout(entry))
         except KeyError as e:
@@ -101,6 +131,7 @@ class UniversityScout(Scout):
             s.lower() for s in (config.get("must_match") or [])
         ]
         self.fetcher = config.get("fetcher", "requests").lower()
+        self.enabled: bool = config.get("enabled", True) is not False
         # Playwright-specific:
         self.wait_for_selector: str | None = config.get("wait_for_selector")
         self.scroll_to_bottom: bool = bool(config.get("scroll_to_bottom", False))
@@ -126,7 +157,7 @@ class UniversityScout(Scout):
             headers={
                 "User-Agent": USER_AGENT,
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                "Accept-Language": "en-US,en;q=0.7",
+                "Accept-Language": "en-US,en;q=0.7,de;q=0.5,fr;q=0.5",
             },
             timeout=REQUEST_TIMEOUT,
         )
@@ -195,9 +226,17 @@ class UniversityScout(Scout):
 
     # ---------- parser ----------
 
+    @staticmethod
+    def _pick(card, selector: str):
+        """select_one, except the magic value 'self' returns the card itself."""
+        if selector.strip().lower() == SELF_SELECTOR:
+            return card
+        return card.select_one(selector)
+
     def _parse(self, html: str) -> list[Posting]:
         soup = BeautifulSoup(html, "lxml")
         postings: list[Posting] = []
+        seen_urls: set[str] = set()
 
         for card in soup.select(self.posting_selector):
             try:
@@ -209,13 +248,18 @@ class UniversityScout(Scout):
                 continue
             if self.must_match and not self._title_matches(p.title):
                 continue
+            # Same posting is often linked twice on one page (title + "more
+            # info"); keep the first only.
+            if p.url in seen_urls:
+                continue
+            seen_urls.add(p.url)
             postings.append(p)
 
         return postings
 
     def _parse_card(self, card) -> Posting | None:
-        link_el = card.select_one(self.link_selector)
-        title_el = card.select_one(self.title_selector)
+        link_el = self._pick(card, self.link_selector)
+        title_el = self._pick(card, self.title_selector)
         if not link_el or not title_el:
             return None
 

@@ -1,5 +1,62 @@
 # Universities to scrape directly, in addition to aggregators.
 # Push to main and the next Monday run picks up your changes.
+#
+# enabled: false  -> skipped by the weekly run, but still testable with
+#                    python test_university.py "<name>"
+# title_selector: self / link_selector: self
+#                 -> each posting is a bare <a> link; use its text as title.
+
+# ---------------------------------------------------------------------------
+# Shared keyword list for Swiss entries (German / French / English).
+# Matching is lowercase SUBSTRING on the posting title, so "geograph" covers
+# geography / Geographie, "politi" covers political / politische / politique.
+# The "&swiss_keywords" line defines the list; "*swiss_keywords" reuses it.
+# ---------------------------------------------------------------------------
+swiss_keywords: &swiss_keywords
+  - geograph
+  - géograph
+  - geograf
+  - politi
+  - asia
+  - asien
+  - asie
+  - china
+  - chines
+  - chinois
+  - india
+  - indien
+  - himalaya
+  - border
+  - grenz
+  - fronti
+  - territor
+  - anthropolog
+  - ethnolog
+  - soziolog
+  - sociolog
+  - social
+  - sozialwissenschaft
+  - sciences sociales
+  - sciences de la société
+  - humanities
+  - geisteswiss
+  - sciences humaines
+  - kulturwiss
+  - cultural
+  - culturel
+  - area studies
+  - global
+  - international
+  - transnational
+  - development stud
+  - développement
+  - migration
+  - urban
+  - urbain
+  - conflict
+  - konflikt
+  - peace
+  - frieden
 
 universities:
 
@@ -139,3 +196,211 @@ universities:
       WAF blocks gc.cuny.edu from cloud IPs — Playwright from a home IP
       works, but this scout will likely fail on GitHub Actions. Long-term
       fix: find a CUNY RSS or pivot to cuny.jobs aggregator.
+
+  # =========================================================================
+  # SWITZERLAND (added session #5, Dec 2026)
+  #
+  # Enabled after the session #5 laptop tests: IHEID, Basel, Zurich, Bern,
+  # Neuchatel, myScience. Still disabled: Geneva (0 postings, needs --raw)
+  # and Lausanne (job list sits behind a login-style URL; parked). Test each one with test_university.py;
+  # when it returns sensible postings, delete its "enabled: false" line.
+  #
+  # Entries using posting_selector "a" + self/self are a GENERIC fallback:
+  # every link on the page whose text matches a keyword becomes a posting.
+  # That works on any site but can pick up navigation links such as
+  # "Institut de géographie". If a test shows that, send the --raw HTML to
+  # Claude for a proper selector.
+  # =========================================================================
+
+  # -------------------------------------------------------------------------
+  # Geneva Graduate Institute (IHEID) — faculty positions page
+  # -------------------------------------------------------------------------
+  - name: Geneva Graduate Institute (IHEID)
+    jobs_url: https://www.graduateinstitute.ch/open-positions
+    posting_selector: ":is(p, li, h2, h3, h4, td, div):has(> a[href*='advertisement_display'])"
+    title_selector: self
+    link_selector: "a[href*='advertisement_display']"
+    fetcher: requests
+    notes: |
+      Each faculty position's title links to
+      erecruit.graduateinstitute.ch/professeurs/?page=advertisement_display&id=N
+      (confirmed Dec 2026, when it listed Assistant Professor of
+      International History and Politics). No must_match: the page only
+      lists faculty posts (IR/political science, anthropology & sociology,
+      international history, economics, law), usually 1-3 at a time, so
+      let the LLM score them all.
+      Session #5 test: the link text alone is only "ASSISTANT PROFESSOR of";
+      the rest of the title sits next to the link. So the posting is the
+      element that directly contains the link, and its whole text is the
+      title.
+
+  # -------------------------------------------------------------------------
+  # University of Basel — SAP SuccessFactors career site (same platform
+  # family as NUS, which works via RSS)
+  # -------------------------------------------------------------------------
+  - name: University of Basel
+    jobs_url: https://careers.unibas.ch/services/rss/job/?locale=en_US
+    posting_selector: "item"
+    title_selector: "title"
+    link_selector: "link"
+    must_match: *swiss_keywords
+    fetcher: rss
+    notes: |
+      careers.unibas.ch job URLs look like /job/Basel-<Title>/<id>, the
+      SuccessFactors pattern. The /services/rss/job/ feed WORKS (session
+      #5 test: 3 postings after filter, incl. Oberassistenz in
+      Kulturwissenschaft und Europäische Ethnologie). If it 404s or
+      returns 0 items, try the HTML search instead:
+        jobs_url: https://careers.unibas.ch/search/?q=professor
+        posting_selector: "tr.data-row"
+        title_selector: "a.jobTitle-link"
+        link_selector: "a.jobTitle-link"
+        fetcher: requests
+      Relevant units: Institute for European Global Studies, Centre for
+      African Studies, Social Anthropology, Urban Studies.
+
+  # -------------------------------------------------------------------------
+  # University of Zurich — jobs.uzh.ch
+  # -------------------------------------------------------------------------
+  - name: University of Zurich
+    jobs_url: https://ohws.prospective.ch/public/v2/careercenter/1002007/?lang=de
+    posting_selector: "a[href*='/offene-stellen/'], a[href*='/job-vacancies/']"
+    title_selector: self
+    link_selector: self
+    must_match: *swiss_keywords
+    fetcher: playwright
+    wait_for_selector: "a[href]"
+    scroll_to_bottom: true
+    notes: |
+      Individual postings live at jobs.uzh.ch/offene-stellen/<slug>/<uuid>
+      (German) or /job-vacancies/<slug>/<uuid> (English) — confirmed from
+      real posting URLs. Not confirmed: whether the jobs.uzh.ch front page
+      lists them, or needs a search/filter first. Professorships in
+      Geography and Asian studies are also announced on the faculty pages
+      (phil.uzh.ch/jobs, geo.uzh.ch), which link to jobs.uzh.ch.
+      Session #5 test: no such links on the front page within 60 s.
+      --raw dump showed why: uzh.ch/de/explore/work/jobs.html embeds the
+      list in an iframe from Prospective (a Swiss job-portal service), and
+      the scraper only reads the outer page. jobs_url now points at the
+      iframe's own address, which is a JavaScript app, hence Playwright.
+      wait_for_selector "a[href]" just waits until the app has drawn any
+      link at all, so --raw still works if the job-link pattern is wrong.
+      Session #5 re-test: WORKS (2 postings, Geography and Sociology).
+
+  # -------------------------------------------------------------------------
+  # University of Bern — jobs.unibe.ch (Prospective careercenter, like UZH)
+  # -------------------------------------------------------------------------
+  - name: University of Bern
+    jobs_url: https://jobs.unibe.ch/public/v2/careercenter/1001892/?lang=en
+    posting_selector: "a[href*='/offene-stellen/'], a[href*='/job-vacancies/']"
+    title_selector: self
+    link_selector: self
+    must_match: *swiss_keywords
+    fetcher: playwright
+    wait_for_selector: "a[href]"
+    scroll_to_bottom: true
+    notes: |
+      Session #5: the canton portal (jobs.apps.be.ch) turned out to have
+      215 jobs, mostly non-university, 10 per page, no employer filter.
+      Uni Bern postings there link to jobs.unibe.ch/job-vacancies/...,
+      and Uni Bern has its own careercenter (id 1001892), used above.
+      Session #5 re-test: WORKS (1 posting, Institute of Geography).
+      Old note: Uni Bern professorships are posted on the canton portal
+      (jobs.apps.be.ch/offene-stellen/<slug>/<uuid>, same URL style as
+      UZH). The portal also lists non-university canton jobs (schools,
+      administration), so expect some noise through must_match. A filter
+      URL for "Universität Bern" would be better; check the page for one.
+      Relevant units: Institute of Geography, Institute of Social
+      Anthropology, Centre for Development and Environment (CDE).
+      Session #5 test: no such links on the front page within 60 s.
+      wait_for_selector removed so --raw can dump what IS there.
+
+  # -------------------------------------------------------------------------
+  # University of Geneva — jobs.unige.ch
+  # -------------------------------------------------------------------------
+  - name: University of Geneva
+    enabled: false
+    jobs_url: https://jobs.unige.ch/
+    posting_selector: "a"
+    title_selector: self
+    link_selector: self
+    must_match: *swiss_keywords
+    fetcher: playwright
+    notes: |
+      GENERIC fallback (see section header). All UNIGE academic posts go
+      through jobs.unige.ch. Relevant: Department of Geography and
+      Environment, Global Studies Institute, Faculty of Social Sciences
+      (political science, sociology). Many titles are in French.
+      Session #5 test: "Execution context was destroyed" during the
+      scroll, i.e. the page redirected itself. scroll_to_bottom removed.
+      Re-test: no error, but 0 postings. Needs a --raw dump to see why.
+
+  # -------------------------------------------------------------------------
+  # University of Neuchâtel — Faculty of Letters & Human Sciences job page
+  # -------------------------------------------------------------------------
+  - name: University of Neuchatel
+    jobs_url: https://www.unine.ch/lettres/emploi/
+    posting_selector: "a[href*='/wp-content/uploads/']"
+    title_selector: self
+    link_selector: self
+    must_match: *swiss_keywords
+    fetcher: requests
+    notes: |
+      GENERIC fallback. Neuchâtel posts academic jobs per faculty; the
+      Institute of Geography sits in the Faculté des lettres et sciences
+      humaines (FLSH), which advertised a professorship in social and
+      cultural geography in 2024. Ads are often PDF links, which is fine:
+      the link text is the title. Session #5 test: plain "a" caught menu
+      links (Institut de géographie etc.); restricting to uploaded files
+      leaves only the ads.
+
+  # -------------------------------------------------------------------------
+  # University of Lausanne — careers site
+  # -------------------------------------------------------------------------
+  - name: University of Lausanne
+    enabled: false
+    jobs_url: https://www.unil.ch/emplois  # DEAD: placeholder until the real list URL is found
+    posting_selector: "a"
+    title_selector: self
+    link_selector: self
+    must_match: *swiss_keywords
+    fetcher: playwright
+    scroll_to_bottom: true
+    notes: |
+      Session #5 test: unil.ch/carrieres returned 404, and
+      www2.unil.ch/emplois shows "page not available". Real list URL still
+      unknown; find it via unil.ch/unil/en/home/menuinst/travailler.html.
+      Matthew clicked through: the list is on unil-selectus.frentix.com,
+      behind an /auth/ URL with a per-visit security token, which can't be
+      used as a fixed jobs_url. Parked; myScience reposts UNIL
+      professorships, so coverage is not lost.
+      GENERIC fallback, and the URL may only be a landing page: UNIL ads
+      point to "www.unil.ch/carrieres" and "www.unil.ch/emplois". If this
+      returns only menu links, open it in a browser, click through to the
+      actual job list, and put that URL here. Relevant: Institute of
+      Geography and Sustainability (IGD, Faculty of Geosciences and
+      Environment) and the Faculty of Social and Political Sciences (SSP).
+
+  # -------------------------------------------------------------------------
+  # myScience — Swiss academic job aggregator
+  # -------------------------------------------------------------------------
+  - name: myScience (Swiss aggregator)
+    jobs_url: https://www.myscience.ch/en/jobs?q=professor
+    posting_selector: "a[href*='/jobs/id']"
+    title_selector: self
+    link_selector: self
+    must_match: *swiss_keywords
+    fetcher: playwright
+    notes: |
+      GENERIC fallback. myScience reposts most Swiss university
+      professorships (UNIGE, Basel, Bern, UNIL, Neuchâtel, Fribourg,
+      Lucerne, St. Gallen, ETH, EPFL), tagged by category (Geography,
+      Social Sciences, Politics). If it scrapes cleanly it may cover the
+      universities above better than their own portals. Postings will
+      show institution "myScience"; the LLM reads the employer from the
+      title. It refused automated fetches from Claude's environment, so
+      it may also block GitHub Actions; test from the laptop.
+      Session #5 test: works from the laptop. Job links are
+      /jobs/id<N>-<slug>; some link texts include the category, place,
+      date and a snippet, which is fine for the LLM. The search only
+      returns page 1 of "professor" results.

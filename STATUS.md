@@ -3,7 +3,7 @@
 Living document. Read this first when starting a new Claude conversation
 about this project. Update it at the end of each working session.
 
-**Last updated**: 2026-06-04 (end of session #4)
+**Last updated**: 2026-12-05 (session #5: Swiss universities added and tested locally)
 
 ---
 
@@ -82,7 +82,8 @@ diagnostic section).
   (used in session #4 to recover from the 401 poisoning — works great)
 - ✅ Playwright fetcher with `wait_for_selector` and `scroll_to_bottom`
 - ✅ RSS fetcher for sites that expose XML feeds
-- ✅ `test_university.py` local debug tool (cross-platform)
+- ✅ `test_university.py` local debug tool (cross-platform; `--list`
+  added in session #5)
 - ✅ **Euraxess scraper — pagination now SOLVED (session #4).** Walks all
   pages via Playwright click-through. Local runs return the full ~100
   postings across 10 pages. See "Euraxess pagination" below for the
@@ -96,6 +97,46 @@ diagnostic section).
 ---
 
 ## What's broken or unfinished
+
+### 🟡 NEW (session #5, Dec 2026): Swiss universities added — 6 of 8 working
+
+Added a Swiss section to `config/universities.yaml`, plus two small code
+changes (whole-file replacements of `scouts/universities.py` and
+`test_university.py`):
+
+- **`enabled: false`** per entry: skipped by the weekly run, still testable
+  with `python test_university.py "<name>"`. `python test_university.py
+  --list` shows every entry and its state.
+- **`title_selector: self` / `link_selector: self`**: for pages where each
+  posting is a bare `<a>`. BeautifulSoup's `:scope` does NOT match the
+  element itself, hence the magic value.
+- Same-URL postings on one page are now de-duplicated in `_parse`.
+- Swiss entries share one DE/FR/EN keyword list via a YAML anchor
+  (`&swiss_keywords` / `*swiss_keywords`). Matching is substring, so note
+  `géograph` (accented) is listed separately from `geograph`.
+
+Entry status after the session #5 laptop tests (Dec 5):
+
+| Entry | State | Notes |
+|---|---|---|
+| Geneva Graduate Institute (IHEID) | enabled | Title is in the element around the link, not the link itself |
+| University of Basel | enabled | SuccessFactors RSS `/services/rss/job/?locale=en_US` works |
+| University of Zurich | enabled | UZH page embeds a Prospective careercenter iframe; scrape the iframe URL `ohws.prospective.ch/public/v2/careercenter/1002007/` directly |
+| University of Bern | enabled | Own Prospective careercenter `jobs.unibe.ch/public/v2/careercenter/1001892/` (the canton portal jobs.apps.be.ch was the wrong source) |
+| University of Neuchatel | enabled | Only `wp-content/uploads` links (the PDF ads); plain `a` caught menu links |
+| myScience (Swiss aggregator) | enabled | Job links are `/jobs/id<N>-...`; works from the laptop; page 1 of "professor" search only |
+| University of Geneva | disabled | No error but 0 postings; needs a `--raw` dump |
+| University of Lausanne | disabled | Job list is on unil-selectus.frentix.com behind an `/auth/` URL with a per-visit token; parked (myScience covers UNIL) |
+
+**Lesson:** when a careers page shows jobs in a browser but the scraper finds
+none, check the `--raw` dump for an `<iframe>`; scrape the iframe's `src`.
+
+**Open question:** the Prospective careercenters (UZH, Bern) may only render
+the first N jobs; check whether a busy week gets truncated.
+
+Not added (candidates): ETH Zurich (D-GESS; faculty-list URL not found),
+EPFL (low relevance), Fribourg, Lucerne, St. Gallen. myScience should
+cover these if it scrapes.
 
 ### ✅ RESOLVED in session #4: Euraxess pagination
 
@@ -159,7 +200,7 @@ files and git conflicts on `git pull`:
   aborting the rebase, doing a plain `git merge origin/main`, and taking
   `--ours` on both files since the local full-depth run is the keeper).
 
-**Fix plan for session #5 (needs `core/digest.py` and `main.py` attached):**
+**Fix plan (needs `core/digest.py` and `main.py` attached):**
 1. **Digests:** add the run TIME to the digest filename, not just the
    date (Matthew's idea) — e.g. `2026-06-18_1407.md`. Two runs on one day
    then get distinct names and never conflict. Trade-off: you get two
@@ -189,7 +230,8 @@ Note: NUS and NTU's source-health shows ⚠️ "fetched ok but parsed 0
 postings" — misleading. They fetch fine; `must_match` filters out all
 postings because page 1 of each happens to be STEM-heavy. Worth a small
 digest polish: distinguish "0 raw postings" (selectors broken) from
-"0 postings after filter" (just nothing relevant this week).
+"0 postings after filter" (just nothing relevant this week). This matters
+more now that the Swiss entries use keyword filtering too.
 
 ### CUNY: better than expected
 
@@ -225,8 +267,25 @@ Small fix; defer.
    universities that route faculty hires through Interfolio.
 5. **Academic Jobs Online (AJO)**, **HigherEdJobs**, **AAS Job Board**,
    **RGS-IBG** — later.
+6. **myScience** (Swiss) — currently a disabled generic entry in
+   `universities.yaml`; promote to a proper aggregator scout if it works.
 
 ---
+
+## What we learned in session #5
+
+- **The Claude sandbox can't reach Swiss university sites** (same egress
+  allowlist as Euraxess), and WebFetch only returns a text summary, not
+  HTML. So Claude cannot confirm selectors remotely; every new site needs
+  one test run on the laptop. That's why new entries now start as
+  `enabled: false`.
+- **Swiss portals share platforms.** jobs.uzh.ch, jobs.apps.be.ch (Bern)
+  and the older jobs.unibas.ch all use `/offene-stellen/<slug>/<uuid>`
+  posting URLs. careers.unibas.ch uses the SuccessFactors
+  `/job/<Location>-<Title>/<id>` pattern, like NUS.
+- **myScience.ch** reposts nearly all Swiss professorships, tagged by
+  category (Geography / Social Sciences / Politics), and also syndicates
+  to jobs.ch and jobup.ch.
 
 ## What we learned in session #4 (so we don't repeat ourselves)
 
