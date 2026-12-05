@@ -98,7 +98,7 @@ diagnostic section).
 
 ## What's broken or unfinished
 
-### 🟡 NEW (session #5, Dec 2026): Swiss universities added — 6 of 8 working
+### 🟡 NEW (session #5, Dec 2026): Swiss universities added — 7 of 8 working
 
 Added a Swiss section to `config/universities.yaml`, plus two small code
 changes (whole-file replacements of `scouts/universities.py` and
@@ -125,7 +125,7 @@ Entry status after the session #5 laptop tests (Dec 5):
 | University of Bern | enabled | Own Prospective careercenter `jobs.unibe.ch/public/v2/careercenter/1001892/` (the canton portal jobs.apps.be.ch was the wrong source) |
 | University of Neuchatel | enabled | Only `wp-content/uploads` links (the PDF ads); plain `a` caught menu links |
 | myScience (Swiss aggregator) | enabled | Job links are `/jobs/id<N>-...`; works from the laptop; page 1 of "professor" search only |
-| University of Geneva | disabled | No error but 0 postings; needs a `--raw` dump |
+| University of Geneva (page 1, page 2) | enabled | jobs.unige.ch front page is a search form; use its "Postes académiques" results URL (Hireserve, server-rendered, 10 per page, so two entries) |
 | University of Lausanne | disabled | Job list is on unil-selectus.frentix.com behind an `/auth/` URL with a per-visit token; parked (myScience covers UNIL) |
 
 **Lesson:** when a careers page shows jobs in a browser but the scraper finds

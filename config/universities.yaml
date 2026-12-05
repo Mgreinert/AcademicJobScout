@@ -201,8 +201,8 @@ universities:
   # SWITZERLAND (added session #5, Dec 2026)
   #
   # Enabled after the session #5 laptop tests: IHEID, Basel, Zurich, Bern,
-  # Neuchatel, myScience. Still disabled: Geneva (0 postings, needs --raw)
-  # and Lausanne (job list sits behind a login-style URL; parked). Test each one with test_university.py;
+  # Geneva, Neuchatel, myScience. Still disabled: Lausanne (job list sits
+  # behind a login-style URL; parked). Test each one with test_university.py;
   # when it returns sensible postings, delete its "enabled: false" line.
   #
   # Entries using posting_selector "a" + self/self are a GENERIC fallback:
@@ -316,24 +316,37 @@ universities:
       wait_for_selector removed so --raw can dump what IS there.
 
   # -------------------------------------------------------------------------
-  # University of Geneva — jobs.unige.ch
+  # University of Geneva — jobs.unige.ch (Hireserve), academic posts only
   # -------------------------------------------------------------------------
-  - name: University of Geneva
-    enabled: false
-    jobs_url: https://jobs.unige.ch/
-    posting_selector: "a"
+  - name: University of Geneva (page 1)
+    jobs_url: "https://jobs.unige.ch/www/wd_portal.search_results?p_web_site_id=1&p_category_id=1&p_suppress_params_on_error=N&p_show_results=Y&p_form_type=CHECKBOX&p1=51&p1_val=Any&p2=46&p2_val=50&p_text=&p_save_search=N"
+    posting_selector: "a[href*='wd_portal.show_job']"
     title_selector: self
     link_selector: self
     must_match: *swiss_keywords
-    fetcher: playwright
+    fetcher: requests
     notes: |
-      GENERIC fallback (see section header). All UNIGE academic posts go
-      through jobs.unige.ch. Relevant: Department of Geography and
-      Environment, Global Studies Institute, Faculty of Social Sciences
-      (political science, sociology). Many titles are in French.
-      Session #5 test: "Execution context was destroyed" during the
-      scroll, i.e. the page redirected itself. scroll_to_bottom removed.
-      Re-test: no error, but 0 postings. Needs a --raw dump to see why.
+      jobs.unige.ch's front page is only a search FORM (Hireserve system),
+      which is why the generic scraper found 0. jobs_url is the form's own
+      "Postes académiques" link (p2_val=50 = Personnel enseignant).
+      Results are server-rendered: each title is an <h2> wrapped in a
+      wd_portal.show_job?...&p_web_page_id=N link. 10 results per page;
+      there were 16 academic posts on 5 Dec 2026, so page 2 is a
+      separate entry below (p_start=11). If academic postings ever exceed
+      20, add a page-3 entry with p_start=21.
+      Relevant: Department of Geography and Environment, Global Studies
+      Institute, Faculty of Social Sciences. Many titles are in French.
+
+  - name: University of Geneva (page 2)
+    jobs_url: "https://jobs.unige.ch/www/wd_portal.search_results?p_web_site_id=1&p_category_id=1&p_suppress_params_on_error=N&p_show_results=Y&p_form_type=CHECKBOX&p1=51&p1_val=Any&p2=46&p2_val=50&p_text=&p_save_search=N&p_start=11"
+    posting_selector: "a[href*='wd_portal.show_job']"
+    title_selector: self
+    link_selector: self
+    must_match: *swiss_keywords
+    fetcher: requests
+    notes: |
+      Second results page of the entry above. Same posting can move
+      between pages from week to week; dedup on URL handles that.
 
   # -------------------------------------------------------------------------
   # University of Neuchâtel — Faculty of Letters & Human Sciences job page
