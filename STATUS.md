@@ -3,7 +3,7 @@
 Living document. Read this first when starting a new Claude conversation
 about this project. Update it at the end of each working session.
 
-**Last updated**: 2026-12-05 (session #5: Swiss universities added and tested locally)
+**Last updated**: 2026-12-05 (session #5: Swiss universities added; scorer and Euraxess metadata fixed)
 
 ---
 
@@ -138,6 +138,52 @@ Not added (candidates): ETH Zurich (D-GESS; faculty-list URL not found),
 EPFL (low relevance), Fribourg, Lucerne, St. Gallen. myScience should
 cover these if it scrapes.
 
+### ✅ NEW (session #5): scorer overhaul (`core/relevance.py`)
+
+Why: the session-5 digest gave 5★ to an NUS public-policy post on the
+strength of "NUS" alone, scored near-identical CUHK posts 4/3/2/2, and
+penalised postings for "(unknown)" institution/location.
+
+Changes (whole-file replacement, tested with a stand-in API, then live):
+- `temperature=0` → same input, same score.
+- Prompt rules: field first; a field that isn't stated caps the score at 3;
+  apply the profile's career-stage rules literally (profile already allows
+  Associate Professor); preferences shift at most one step and never lift a
+  wrong-field post above 2; unknown institution/location is not a negative;
+  don't claim unstated facts.
+- **Detail pass:** postings scoring ≥2 on pass 1 get their own page fetched
+  (requests + BeautifulSoup: `<main>` → `<article>` → `<body>`, scripts and nav
+  stripped, ≤6000 chars) and are re-scored on the full ad. Cap 40 per run.
+  Fetch failure keeps the pass-1 score. Doesn't work for IHEID (erecruit)
+  or CUNY (CUNYfirst): those pages need a browser.
+- **Total-failure guard:** if every scoring call fails, `score_postings`
+  raises. `main.py` doesn't catch it, so the run stops before
+  `dedup.mark_seen`. Confirmed by reading `main.py`.
+
+Live result: NUS post 5★→2★, CUHK posts consistent, Lingnan 4★ now justified
+by "Geography explicitly listed" from the full ad.
+
+### ✅ RESOLVED (session #5): Euraxess institution/location
+
+`_extract_metadata` rewritten. Current card text (joined with " | "):
+`<Poster> | Posted on: … | <Title> | <teaser> | Work Locations: | Number of
+offers: 1, <Country>, <Institution>, <City>, … | Research Field: | … |
+Researcher Profile: | … | Application Deadline: | …`.
+The first part (poster) is NOT the institution (can be "Times Higher
+Education"). Institution/location now come from the "Number of offers" line;
+research field, researcher level and deadline are appended to the
+description. Known gaps: a few cards (FGSES Morocco, NUS LKYSPP) still give
+no institution (different layout); a comma inside a university name would
+cut it short. `dump_euraxess.py` (repo root) saves page 0 + prints card
+text for future debugging.
+
+### 🟡 OPEN (session #5): partial scoring failures still poison dedup
+
+The guard above only fires when ALL calls fail. In the session-5 run one
+call failed with "Connection error" and that posting was still marked seen.
+Fix: in `main.py`, exclude postings whose `fit_rationale` starts with
+"(scoring failed" from `dedup.mark_seen(...)`. Small, whole-file change.
+
 ### ✅ RESOLVED in session #4: Euraxess pagination
 
 **The fix:** the Euraxess scout (`scouts/aggregators/euraxess.py`) now
@@ -170,7 +216,7 @@ Euraxess fetch through a residential proxy (adds a paid dependency + a
 GitHub secret). Deferred — the local-run model is fine for a weekly
 personal tool.
 
-### 🔴 NEW (session #4): bot poisons the dedup DB when ALL scoring fails
+### 🟡 PARTLY FIXED (guard added session #5): bot poisons the dedup DB when ALL scoring fails
 
 In session #4 the first local run had a bad `ANTHROPIC_API_KEY` (the
 shell still had the literal placeholder `"sk-ant-..."`), so **every**
@@ -240,14 +286,6 @@ cloud IPs. As of session #4 it's still consistently returning 1 posting
 per run on Actions. Either CUNY relaxed the WAF or Playwright with a real
 Chromium binary slips through. Don't celebrate too hard — could revert.
 Keep an eye on source-health.
-
-### Euraxess scraper drops institution and location
-
-`_extract_metadata` still uses the old card layout and returns
-`(unknown)` and `None` for most cards. The LLM scores fine on title
-alone (session-#4 digest had accurate, well-reasoned scores), but
-populating institution/location would sharpen relevance scoring.
-Small fix; defer.
 
 ### Mailer (unchanged from earlier)
 
