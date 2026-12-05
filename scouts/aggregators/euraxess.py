@@ -35,6 +35,9 @@ Strategy (revised in session #4):
   we degrade to page-0-only (still returns the freshest postings) rather
   than failing the whole source.
 
+Session #5: _extract_metadata rewritten for the current card layout
+(institution and location come from the "Work Locations" line).
+
 Failure modes:
   - HTTP errors / load failures on page 0 raise (records FETCH_FAILED).
   - HTML structure changes return an empty list (PARSE_EMPTY).
@@ -323,23 +326,89 @@ class EuraxessScout(Scout):
 
     @staticmethod
     def _extract_metadata(card) -> tuple[str, str | None, str]:
-        """Pull institution, location, description out of a card if possible."""
+        """Pull institution, location, description out of a card.
+
+        Session #5 rewrite. A card's text, joined with " | ", reads like:
+
+          <Poster> | Posted on: 5 December 2026 | <Title> | <teaser> |
+          Work Locations: | Number of offers: 1, Netherlands, Erasmus
+          University Rotterdam, 's-Gravenhage, 2518AX, Kortenaerkade 12 |
+          Research Field: | Sociology | » | Social changes | ... |
+          Researcher Profile: | Established Researcher (R3) | ... |
+          Funding Programme: | ... | Application Deadline: | 10 Jan 2027 ...
+
+        The <Poster> is NOT reliable as the institution (it can be
+        "Times Higher Education"), so the institution comes from the
+        Work Locations line: country, institution, city, ...
+        Research field, researcher level and deadline are appended to the
+        description so the first scoring pass sees them.
+        """
         institution, location, description = "", None, ""
         if card is None:
             return institution, location, description
 
-        text = card.get_text(" | ", strip=True)
-        # Euraxess cards typically read: "JOB | <Country> | <Org> | Posted on: ..."
-        parts = [p.strip() for p in text.split("|") if p.strip()]
-        for i, part in enumerate(parts):
-            if part.lower() == "job" and i + 2 < len(parts):
-                location = parts[i + 1]
-                institution = parts[i + 2]
+        parts = [p.strip() for p in card.get_text(" | ", strip=True).split("|")]
+        parts = [p for p in parts if p]
+        return EuraxessScout._parse_card_parts(parts, card)
+
+    @staticmethod
+    def _parse_card_parts(parts: list[str], card=None) -> tuple[str, str | None, str]:
+        institution, location = "", None
+
+        # --- Work Locations: "Number of offers: N, Country, Institution, City, ..."
+        for part in parts:
+            if part.lower().startswith("number of offers"):
+                fields = [f.strip() for f in part.split(",")]
+                fields = fields[1:]  # drop "Number of offers: N"
+                country = fields[0] if len(fields) > 0 else ""
+                institution = fields[1] if len(fields) > 1 else ""
+                city = fields[2] if len(fields) > 2 else ""
+                if city and country and city.lower() != country.lower():
+                    location = f"{city}, {country}"
+                else:
+                    location = country or city or None
                 break
 
-        # Description = whatever paragraph-like text is on the card
-        p = card.find("p")
-        if p:
-            description = p.get_text(" ", strip=True)[:500]
+        # --- Labelled sections: collect values between one label and the next
+        labels = {
+            "work locations:", "research field:", "researcher profile:",
+            "funding programme:", "application deadline:",
+        }
+        sections: dict[str, list[str]] = {}
+        current = None
+        for part in parts:
+            low = part.lower()
+            if low in labels:
+                current = low
+                sections[current] = []
+            elif current and part != "»":
+                sections[current].append(part)
 
+        # --- Teaser: the card's <p> if present, else the part after the title
+        teaser = ""
+        if card is not None:
+            p = card.find("p")
+            if p:
+                teaser = p.get_text(" ", strip=True)
+        if not teaser:
+            for i, part in enumerate(parts):
+                if part.lower().startswith("posted on") and i + 2 < len(parts):
+                    teaser = parts[i + 2]
+                    break
+        teaser = teaser[:500]
+
+        extras = []
+        fields = list(dict.fromkeys(sections.get("research field:", [])))
+        if fields:
+            extras.append("Research field: " + "; ".join(fields))
+        profile = sections.get("researcher profile:", [])
+        if profile:
+            extras.append("Researcher level: " + "; ".join(profile))
+        deadline = sections.get("application deadline:", [])
+        if deadline:
+            extras.append("Deadline: " + deadline[0])
+
+        description = teaser
+        if extras:
+            description = (teaser + " | " if teaser else "") + " | ".join(extras)
         return institution, location, description
