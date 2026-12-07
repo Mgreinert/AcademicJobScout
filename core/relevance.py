@@ -7,7 +7,6 @@ for this task and costs roughly 5-15 cents per weekly run.
 Postings scoring below MIN_SCORE_TO_INCLUDE are dropped from the digest.
 
 Session #5 changes:
-  - temperature=0, so the same posting gets the same score every time.
   - Calibration rules in the prompt: field fit comes first; a preferred
     institution or location can't lift a wrong-field posting; missing
     institution/location is missing data, not a negative.
@@ -18,6 +17,13 @@ Session #5 changes:
   - Total-failure guard: if EVERY scoring call fails (e.g. a bad API key),
     raise instead of returning, so the run stops before main.py can mark
     the postings as seen.
+
+Session #6 fix (2026-12-07):
+  - Removed temperature=0. The anthropic Python SDK dropped the
+    `temperature` argument from version 1.0 onward, so on a fresh install
+    (GitHub Actions) every call failed with "unexpected keyword argument
+    'temperature'". The call below uses only arguments that both the old
+    0.x SDK and the current 2.x SDK accept.
 """
 from __future__ import annotations
 
@@ -58,7 +64,7 @@ SYSTEM_PROMPT = """You are an academic job-fit evaluator. You are given:
 2. A single job posting.
 
 Your job: rate how well the posting fits the researcher on a 1-5 scale, and
-give a one-line rationale (≤20 words).
+give a one-line rationale (<=20 words).
 
 Scale:
   5 = excellent fit (clearly in their field, right career stage, no obvious blockers)
@@ -137,7 +143,6 @@ def _ask_claude(client, profile: str, posting: Posting, detail_text: str | None 
     resp = client.messages.create(
         model=MODEL,
         max_tokens=200,
-        temperature=0,
         system=SYSTEM_PROMPT,
         messages=[{
             "role": "user",
@@ -220,13 +225,15 @@ def score_postings(
             p.fit_rationale = f"(scoring failed: {e})"
 
     # ---- Total-failure guard ----
-    # If nothing could be scored (bad key, API down), stop the run here so
-    # main.py never reaches the step that marks these postings as seen.
+    # If nothing could be scored (bad key, API down, SDK mismatch), stop the
+    # run here so main.py never reaches the step that marks these postings
+    # as seen.
     if failures == len(postings):
         raise RuntimeError(
             f"All {failures} relevance scoring calls failed "
             f"(last error: {last_error}). Stopping so postings are NOT "
-            f"marked as seen. Check ANTHROPIC_API_KEY."
+            f"marked as seen. Check ANTHROPIC_API_KEY and the anthropic "
+            f"package version."
         )
     if failures:
         logger.warning("%d of %d scoring calls failed", failures, len(postings))
