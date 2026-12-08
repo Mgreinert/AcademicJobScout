@@ -20,6 +20,13 @@ Pipeline:
   8. Send (currently stubbed to disk).
   9. Persist new postings as "seen" — only the ones we actually scored,
      so a run that errors out before LLM scoring doesn't poison the DB.
+
+Session #6 changes:
+  - Postings seen in earlier runs now carry their stored star rating,
+    rationale and first-seen date into the digest.
+  - Postings whose scoring call failed are NOT marked seen, so they are
+    retried next run (previously one failed call meant the posting was
+    skipped forever).
 """
 from __future__ import annotations
 
@@ -144,6 +151,17 @@ def main(argv: list[str] | None = None) -> int:
         candidates = dedup.filter_new(all_postings)
     for p in candidates:
         traces[p.uid].fate = "to-score"
+
+    # For postings seen in an earlier run, pull their stored score,
+    # rationale and first-seen date so the digest can show them.
+    seen_info = dedup.get_seen_info(
+        uid for uid, t in traces.items() if t.fate == "seen-before"
+    )
+    for uid, info in seen_info.items():
+        t = traces[uid]
+        t.fit_score = info["fit_score"]
+        t.fit_rationale = info["fit_rationale"]
+        t.first_seen = info["first_seen"]
     logger.info("Fetched: %d total, candidates for scoring: %d",
                 len(all_postings), len(candidates))
 
@@ -195,12 +213,21 @@ def main(argv: list[str] | None = None) -> int:
     # earlier error, or candidates was empty after dedup), nothing gets
     # marked seen for that scout — so next run will retry instead of
     # silently skipping forever.
-    if candidates:
-        # Mark the scored ones as seen
-        dedup.mark_seen(candidates)
-        logger.info("Marked %d postings as seen.", len(candidates))
+    # Postings whose scoring call failed are left unmarked so the next run
+    # retries them.
+    to_mark = [
+        p for p in candidates
+        if not (p.fit_rationale or "").startswith("(scoring failed")
+    ]
+    failed = len(candidates) - len(to_mark)
+    if to_mark:
+        dedup.mark_seen(to_mark)
+        logger.info("Marked %d postings as seen.", len(to_mark))
     else:
         logger.info("Nothing to mark as seen this run.")
+    if failed:
+        logger.warning("%d postings had failed scoring calls; NOT marked "
+                       "seen, will be retried next run.", failed)
 
     dedup.close()
     health.close()

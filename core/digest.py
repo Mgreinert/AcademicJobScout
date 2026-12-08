@@ -9,6 +9,11 @@ Produces a markdown-formatted message body with:
      This is the diagnostic section: it lets you see whether the scraper
      is finding anything at all, independently of dedup and LLM filtering.
   4. Source health footer — per-scraper success/failure flags.
+
+Session #6: postings seen in an earlier run (↻) now show their stored star
+rating, rationale and first-seen date, and every line in "What the scrapers
+saw" shows the location when the scraper found one, and every title
+there is a clickable link to the posting.
 """
 from __future__ import annotations
 
@@ -38,6 +43,7 @@ class PostingTrace:
     fate: Fate
     fit_score: Optional[int] = None
     fit_rationale: Optional[str] = None
+    first_seen: Optional[str] = None   # ISO timestamp, for seen-before only
 
     @property
     def emoji(self) -> str:
@@ -47,6 +53,12 @@ class PostingTrace:
             "seen-before": "↻",
             "to-score": "?",
         }.get(self.fate, "?")
+
+
+def _md_link_text(text: str) -> str:
+    """Make a title safe to use as markdown link text: square brackets in
+    the title would otherwise end the link early."""
+    return text.replace("[", "(").replace("]", ")")
 
 
 def build_digest(
@@ -109,7 +121,7 @@ def build_digest(
             lines.append(f"## {label} ({score}★) — {len(by_score[score])}")
             lines.append("")
             for p in by_score[score]:
-                lines.append(f"### [{p.title}]({p.url})")
+                lines.append(f"### [{_md_link_text(p.title)}]({p.url})")
                 lines.append(
                     f"**{p.institution}**"
                     + (f" — {p.location}" if p.location else "")
@@ -138,7 +150,8 @@ def build_digest(
     )
     lines.append("")
     lines.append("**Fate legend**: ⭐ kept in digest · · scored low (dropped) "
-                 "· ↻ already seen in a prior run (LLM skipped)")
+                 "· ↻ already seen in a prior run (not re-scored; stars and "
+                 "reason are from the last run that scored it)")
     lines.append("")
 
     by_source: dict[str, list[PostingTrace]] = defaultdict(list)
@@ -169,9 +182,22 @@ def build_digest(
             score_str = ""
             if t.fit_score is not None:
                 score_str = f" [{t.fit_score}★]"
-            line = f"- {t.emoji}{score_str} **{t.posting.title}**"
+            elif t.fate == "seen-before":
+                score_str = " [no score stored]"
+            title = _md_link_text(t.posting.title)
+            if t.posting.url:
+                line = f"- {t.emoji}{score_str} **[{title}]({t.posting.url})**"
+            else:
+                line = f"- {t.emoji}{score_str} **{title}**"
+            place = []
             if t.posting.institution and t.posting.institution != "(unknown)":
-                line += f" — {t.posting.institution}"
+                place.append(t.posting.institution)
+            if t.posting.location:
+                place.append(t.posting.location)
+            if place:
+                line += " — " + ", ".join(place)
+            if t.fate == "seen-before" and t.first_seen:
+                line += f" _(first seen {t.first_seen[:10]})_"
             lines.append(line)
             if t.fit_rationale:
                 lines.append(f"  > _{t.fit_rationale}_")
